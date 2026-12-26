@@ -11,6 +11,67 @@ app.use(express.json({ limit: "12mb" }));
 
 const PORT = 3000;
 
+const apiRequestCounts = new Map<string, { count: number; resetAt: number }>();
+
+function isAllowedApiOrigin(req: express.Request): boolean {
+  const origin = req.get("origin");
+  const referer = req.get("referer");
+  let requestOrigin = origin || "";
+  if (!requestOrigin && referer) {
+    try {
+      requestOrigin = new URL(referer).origin;
+    } catch {
+      requestOrigin = "";
+    }
+  }
+
+  if (!requestOrigin) return false;
+
+  const allowedOrigins = new Set<string>(["https://radio.jb3ai.com"]);
+  const appUrl = process.env.APP_URL?.trim();
+  if (appUrl) {
+    try {
+      allowedOrigins.add(new URL(appUrl).origin);
+    } catch {
+      // Ignore malformed APP_URL values; host matching below still applies.
+    }
+  }
+
+  const host = req.get("host");
+  if (host) {
+    allowedOrigins.add(`http://${host}`);
+    allowedOrigins.add(`https://${host}`);
+  }
+
+  if (process.env.NODE_ENV !== "production") {
+    allowedOrigins.add("http://localhost:3000");
+    allowedOrigins.add("http://127.0.0.1:3000");
+  }
+
+  return allowedOrigins.has(requestOrigin);
+}
+
+app.use("/api", (req, res, next) => {
+  if (!isAllowedApiOrigin(req)) {
+    return res.status(403).json({ error: "Request origin is not allowed." });
+  }
+
+  const now = Date.now();
+  const key = req.ip || req.socket.remoteAddress || "unknown";
+  const current = apiRequestCounts.get(key);
+  if (!current || current.resetAt <= now) {
+    apiRequestCounts.set(key, { count: 1, resetAt: now + 60_000 });
+  } else {
+    current.count += 1;
+    if (current.count > 60) {
+      res.set("Retry-After", String(Math.ceil((current.resetAt - now) / 1000)));
+      return res.status(429).json({ error: "Too many API requests. Please try again shortly." });
+    }
+  }
+
+  next();
+});
+
 const ALLOWED_VOICES = new Set(["Kore", "Puck", "Fenrir", "Aoede", "Charon", "Zephyr"]);
 const ALLOWED_TONES = new Map<string, string>([
   ["deep-dive", "Thoughtful, analytical deep dive with concrete insights and clear explanations."],
