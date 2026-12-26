@@ -1,6 +1,6 @@
-import { initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from "firebase/auth";
-import { getStorage, ref as storageRef, uploadBytesResumable, getDownloadURL } from "firebase/storage";
+import { initializeApp, type FirebaseApp } from "firebase/app";
+import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type Auth } from "firebase/auth";
+import { getStorage, ref as storageRef, uploadBytesResumable, getDownloadURL, type FirebaseStorage } from "firebase/storage";
 import {
   getFirestore,
   doc,
@@ -17,6 +17,7 @@ import {
   deleteDoc,
   serverTimestamp,
   onSnapshot,
+  type Firestore,
   type Unsubscribe,
 } from "firebase/firestore";
 import firebaseConfig from "virtual:firebase-config";
@@ -31,22 +32,58 @@ import {
   type VisibilityMode,
 } from "./types";
 
-const app = initializeApp(firebaseConfig);
-const firestoreDatabaseId = firebaseConfig.firestoreDatabaseId?.trim();
-export const db = firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
-export const auth = getAuth(app);
-export const storage = getStorage(app);
+const MISSING_FIREBASE_MSG =
+  "Firebase is not configured for this deployment. Add VITE_FIREBASE_* environment variables in your build settings and redeploy.";
+
+const hasRequiredFirebaseConfig = Boolean(
+  firebaseConfig?.apiKey?.trim() && firebaseConfig?.projectId?.trim()
+);
+
+let app: FirebaseApp | null = null;
+let dbInstance: Firestore | null = null;
+let authInstance: Auth | null = null;
+let storageInstance: FirebaseStorage | null = null;
+
+if (hasRequiredFirebaseConfig) {
+  try {
+    app = initializeApp(firebaseConfig);
+    const firestoreDatabaseId = firebaseConfig.firestoreDatabaseId?.trim();
+    dbInstance = firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
+    authInstance = getAuth(app);
+    try {
+      storageInstance = getStorage(app);
+    } catch (storageErr) {
+      console.warn("Firebase Storage initialization skipped:", storageErr);
+    }
+  } catch (initErr) {
+    console.error("Firebase initialization failed:", initErr);
+    app = null;
+    dbInstance = null;
+    authInstance = null;
+    storageInstance = null;
+  }
+} else {
+  console.warn(MISSING_FIREBASE_MSG);
+}
+
+export const isFirebaseConfigured = Boolean(app && dbInstance && authInstance);
+export const db = dbInstance;
+export const auth = authInstance;
+export const storage = storageInstance;
+
 const googleProvider = new GoogleAuthProvider();
 googleProvider.addScope("https://www.googleapis.com/auth/drive.file");
 googleProvider.setCustomParameters({ prompt: "select_account" });
 
 // Strictly in-memory OAuth access token cache (never stored in localStorage/sessionStorage).
 let cachedDriveAccessToken: string | null = null;
-onAuthStateChanged(auth, (user) => {
-  if (!user) {
-    cachedDriveAccessToken = null;
-  }
-});
+if (auth) {
+  onAuthStateChanged(auth, (user) => {
+    if (!user) {
+      cachedDriveAccessToken = null;
+    }
+  });
+}
 
 export function getCachedDriveAccessToken(): string | null {
   return cachedDriveAccessToken;
@@ -58,8 +95,9 @@ export function clearDriveAccessToken(): void {
 
 export async function requestDriveAccessToken(forcePrompt = false): Promise<{
   accessToken: string;
-  user: NonNullable<typeof auth.currentUser>;
+  user: NonNullable<Auth["currentUser"]>;
 }> {
+  if (!auth) throw new Error(MISSING_FIREBASE_MSG);
   if (!forcePrompt && cachedDriveAccessToken && auth.currentUser) {
     return { accessToken: cachedDriveAccessToken, user: auth.currentUser };
   }
@@ -106,13 +144,13 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -125,6 +163,7 @@ export function handleFirestoreError(
 }
 
 export async function testConnection(): Promise<void> {
+  if (!db) return;
   try {
     await getDocFromServer(doc(db, "test", "connection"));
   } catch (error) {
@@ -135,6 +174,7 @@ export async function testConnection(): Promise<void> {
 }
 
 export async function signInWithGoogle() {
+  if (!auth) throw new Error(MISSING_FIREBASE_MSG);
   const result = await signInWithPopup(auth, googleProvider);
   const credential = GoogleAuthProvider.credentialFromResult(result);
   if (credential?.accessToken) {
@@ -145,6 +185,7 @@ export async function signInWithGoogle() {
 
 export async function signOutUser() {
   cachedDriveAccessToken = null;
+  if (!auth) return;
   return signOut(auth);
 }
 
@@ -253,6 +294,7 @@ function sanitizeEpisodePayload(episode: Episode, uid: string) {
 }
 
 export async function loadUserProfile(uid: string): Promise<UserProfile | null> {
+  if (!db) return null;
   const path = `users/${uid}`;
   try {
     const snap = await getDoc(doc(db, "users", uid));
@@ -264,6 +306,7 @@ export async function loadUserProfile(uid: string): Promise<UserProfile | null> 
 }
 
 export async function saveUserProfile(uid: string, profile: Omit<UserProfile, "updatedAt">): Promise<void> {
+  if (!db) throw new Error(MISSING_FIREBASE_MSG);
   const path = `users/${uid}`;
   try {
     await setDoc(doc(db, "users", uid), {
@@ -280,6 +323,7 @@ export async function saveUserProfile(uid: string, profile: Omit<UserProfile, "u
 }
 
 export async function createEpisodeInCloud(episode: Episode): Promise<void> {
+  if (!db || !auth) throw new Error(MISSING_FIREBASE_MSG);
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error("Sign in to save episodes to your cloud library.");
   const path = `episodes/${episode.id}`;
@@ -299,6 +343,7 @@ export async function updateEpisodeScriptInCloud(
   episode: Episode,
   audioNeedsRebuild: boolean
 ): Promise<void> {
+  if (!db || !auth) return;
   const uid = auth.currentUser?.uid;
   if (!uid || episode.ownerId !== uid) return;
   const path = `episodes/${episode.id}`;
@@ -324,6 +369,7 @@ export async function updateEpisodeVisibilityInCloud(
   episodeId: string,
   visibility: VisibilityMode
 ): Promise<void> {
+  if (!db) throw new Error(MISSING_FIREBASE_MSG);
   const path = `episodes/${episodeId}`;
   try {
     await updateDoc(doc(db, "episodes", episodeId), {
@@ -344,6 +390,7 @@ export async function updateEpisodeExportLinksInCloud(
     coverArtUrl?: string;
   }
 ): Promise<void> {
+  if (!db) throw new Error(MISSING_FIREBASE_MSG);
   const path = `episodes/${episodeId}`;
   const patch: Record<string, any> = { updatedAt: serverTimestamp() };
   if (typeof links.renderedAudioUrl === "string") {
@@ -375,6 +422,7 @@ export async function uploadEpisodeAudioToCloudStorage(params: {
   audioBlob: Blob;
   onProgress?: (pct: number) => void;
 }): Promise<string> {
+  if (!storage) throw new Error(MISSING_FIREBASE_MSG);
   const { uid, episodeId, audioBlob, onProgress } = params;
   const safeUid = uid.replace(/[^a-zA-Z0-9_\-]/g, "");
   const safeEpisodeId = episodeId.replace(/[^a-zA-Z0-9_\-]/g, "");
@@ -413,6 +461,7 @@ export async function uploadEpisodeCoverToCloudStorage(params: {
   episodeId: string;
   coverBlob: Blob;
 }): Promise<string> {
+  if (!storage) throw new Error(MISSING_FIREBASE_MSG);
   const { uid, episodeId, coverBlob } = params;
   const safeUid = uid.replace(/[^a-zA-Z0-9_\-]/g, "");
   const safeEpisodeId = episodeId.replace(/[^a-zA-Z0-9_\-]/g, "");
@@ -446,6 +495,7 @@ export async function saveShowTemplateInCloud(
   uid: string,
   template: ShowTemplate
 ): Promise<void> {
+  if (!db) throw new Error(MISSING_FIREBASE_MSG);
   const safeId = template.id.replace(/[^a-zA-Z0-9_\-]/g, "").slice(0, 128) || `tpl-${Date.now()}`;
   const cleanUrl = template.sourceUrl.trim().slice(0, LIMITS.SOURCE_URL_MAX);
   const path = `users/${uid}/templates/${safeId}`;
@@ -476,6 +526,7 @@ export async function saveShowTemplateInCloud(
 }
 
 export async function deleteShowTemplateInCloud(uid: string, templateId: string): Promise<void> {
+  if (!db) return;
   const path = `users/${uid}/templates/${templateId}`;
   try {
     await deleteDoc(doc(db, "users", uid, "templates", templateId));
@@ -488,6 +539,7 @@ export function subscribeToShowTemplates(
   uid: string,
   onData: (templates: ShowTemplate[]) => void
 ): Unsubscribe {
+  if (!db) return () => {};
   const q = query(
     collection(db, "users", uid, "templates"),
     orderBy("updatedAt", "desc"),
@@ -505,6 +557,7 @@ export function subscribeToShowTemplates(
 }
 
 export async function deleteEpisodeInCloud(episodeId: string): Promise<void> {
+  if (!db) throw new Error(MISSING_FIREBASE_MSG);
   const path = `episodes/${episodeId}`;
   try {
     await deleteDoc(doc(db, "episodes", episodeId));
@@ -518,6 +571,7 @@ export function subscribeToMyEpisodes(
   onData: (episodes: Episode[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!db) return () => {};
   const path = "episodes";
   const q = query(
     collection(db, path),
@@ -541,6 +595,7 @@ export function subscribeToMyEpisodes(
 }
 
 export async function fetchSharedEpisodes(): Promise<Episode[]> {
+  if (!db) return [];
   const path = "episodes";
   try {
     const q = query(
@@ -557,6 +612,7 @@ export async function fetchSharedEpisodes(): Promise<Episode[]> {
 }
 
 export async function getEpisodeById(episodeId: string): Promise<Episode | null> {
+  if (!db) return null;
   if (!/^[a-zA-Z0-9_\-]+$/.test(episodeId) || episodeId.length > 128) return null;
   const path = `episodes/${episodeId}`;
   try {
