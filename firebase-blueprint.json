@@ -1,0 +1,275 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private radio studio preferences stored per authenticated user.",
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Operator display name used in personalized broadcasts."
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Optional team or organization name."
+        },
+        "preferredVoice": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Default Gemini TTS voice name."
+        },
+        "preferredHostsCount": {
+          "type": "integer",
+          "description": "Preferred host count (1 or 2)."
+        },
+        "preferredTheme": {
+          "type": "string",
+          "enum": ["dark-obsidian", "neon-cyber"],
+          "description": "Preferred studio console theme."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last preference update."
+        }
+      },
+      "required": [
+        "displayName",
+        "companyName",
+        "preferredVoice",
+        "preferredHostsCount",
+        "preferredTheme",
+        "updatedAt"
+      ]
+    },
+    "Episode": {
+      "title": "Episode",
+      "description": "A generated radio show script and metadata saved to the cloud. Binary audio is cached locally in IndexedDB and rebuilt on demand.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document identifier matching the Firestore path ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the creator."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public display label of the creator (no email or PII)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Episode title."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Topic prompt submitted by the user."
+        },
+        "sourceText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4000,
+          "description": "Optional pasted article excerpt or notes used for grounding."
+        },
+        "sourceUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "pattern": "^(|https?://[^\\s]+)$",
+          "description": "Optional HTTP or HTTPS URL used for grounding."
+        },
+        "lengthPreset": {
+          "type": "string",
+          "enum": ["brief", "standard", "deep"],
+          "description": "Target episode length preset."
+        },
+        "hostsCount": {
+          "type": "integer",
+          "description": "Number of hosts (1 or 2)."
+        },
+        "primaryVoice": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Selected primary host voice."
+        },
+        "recipientName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Listener display name addressed by the hosts."
+        },
+        "organizationName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Organization mentioned in the intro."
+        },
+        "totalDuration": {
+          "type": "number",
+          "description": "Estimated total playback duration in seconds."
+        },
+        "segments": {
+          "type": "array",
+          "description": "Ordered list of 1 to 24 dialogue turns."
+        },
+        "citations": {
+          "type": "array",
+          "description": "Optional list of up to 10 web source citation objects."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["private", "shared"],
+          "description": "Visibility mode: private to owner or published to the shared library."
+        },
+        "audioNeedsRebuild": {
+          "type": "boolean",
+          "description": "True when script edits have been made since the last audio synthesis."
+        },
+        "renderedAudioUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000,
+          "pattern": "^(|https?://[^\\s]+)$",
+          "description": "Optional HTTPS URL to the final rendered WAV uploaded to cloud storage."
+        },
+        "driveFileId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^(|[a-zA-Z0-9_\\-]+)$",
+          "description": "Optional Google Drive file ID of the exported rendered WAV."
+        },
+        "driveFileUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000,
+          "pattern": "^(|https?://[^\\s]+)$",
+          "description": "Optional Google Drive webViewLink to the exported rendered WAV."
+        },
+        "coverArtUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000,
+          "pattern": "^(|https?://[^\\s]+)$",
+          "description": "Optional HTTPS URL to the episode cover art uploaded to cloud storage."
+        },
+        "participationMode": {
+          "type": "boolean",
+          "description": "True when the episode contains reserved listener participation turns."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the episode was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last edit or visibility change."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "authorName",
+        "title",
+        "subject",
+        "sourceText",
+        "sourceUrl",
+        "lengthPreset",
+        "hostsCount",
+        "primaryVoice",
+        "recipientName",
+        "organizationName",
+        "totalDuration",
+        "segments",
+        "citations",
+        "visibility",
+        "audioNeedsRebuild",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShowTemplate": {
+      "title": "ShowTemplate",
+      "description": "Reusable show preset stored privately per authenticated user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "subject": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "sourceUrl": { "type": "string", "minLength": 0, "maxLength": 500, "pattern": "^(|https?://[^\\s]+)$" },
+        "hostsCount": { "type": "integer" },
+        "hostAName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "hostAPersona": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "hostBName": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "hostBPersona": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "primaryVoice": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "secondaryVoice": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "lengthPreset": { "type": "string", "enum": ["brief", "standard", "deep"] },
+        "tone": { "type": "string", "enum": ["deep-dive", "debate", "briefing", "banter"] },
+        "ambientBed": { "type": "string", "enum": ["off", "warm-pad", "night-rain", "soft-pulse"] },
+        "expressiveReactions": { "type": "boolean" },
+        "participationMode": { "type": "boolean" },
+        "listenerCueCount": { "type": "string", "enum": ["light", "balanced", "heavy"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "subject",
+        "sourceUrl",
+        "hostsCount",
+        "hostAName",
+        "hostAPersona",
+        "hostBName",
+        "hostBPersona",
+        "primaryVoice",
+        "secondaryVoice",
+        "lengthPreset",
+        "tone",
+        "ambientBed",
+        "expressiveReactions",
+        "participationMode",
+        "listenerCueCount",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private radio studio preferences owned strictly by userId."
+    },
+    "/users/{userId}/templates/{templateId}": {
+      "schema": { "$ref": "#/entities/ShowTemplate" },
+      "description": "Private reusable show templates owned strictly by userId."
+    },
+    "/episodes/{episodeId}": {
+      "schema": { "$ref": "#/entities/Episode" },
+      "description": "Saved radio show scripts supporting private personal history and opt-in shared library publishing."
+    }
+  }
+}

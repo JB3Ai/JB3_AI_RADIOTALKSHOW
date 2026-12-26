@@ -1,0 +1,323 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default-deny everything not explicitly allowed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Primitives ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidOptionalUrl(url) {
+      return url is string && url.size() <= 500 && url.matches('^(|https?://[^\\s]+)$');
+    }
+
+    function isValidOptionalLongUrl(url) {
+      return url is string && url.size() <= 1000 && url.matches('^(|https?://[^\\s]+)$');
+    }
+
+    function isValidSegment(seg) {
+      return seg is map
+        && seg.keys().hasAll(['speaker', 'text', 'voiceName', 'mood', 'durationSeconds'])
+        && seg.keys().hasOnly(['speaker', 'text', 'voiceName', 'mood', 'durationSeconds', 'role', 'cuePrompt', 'ideaBullets'])
+        && seg.speaker is string && seg.speaker.size() >= 1 && seg.speaker.size() <= 40
+        && seg.text is string && seg.text.size() >= 1 && seg.text.size() <= 2000
+        && seg.voiceName is string && seg.voiceName.size() >= 1 && seg.voiceName.size() <= 32
+        && seg.mood is string && seg.mood.size() >= 1 && seg.mood.size() <= 40
+        && seg.durationSeconds is number && seg.durationSeconds >= 1 && seg.durationSeconds <= 300
+        && (!('role' in seg) || (seg.role is string && (seg.role == 'host' || seg.role == 'listener')))
+        && (!('cuePrompt' in seg) || (seg.cuePrompt is string && seg.cuePrompt.size() <= 240))
+        && (!('ideaBullets' in seg) || (seg.ideaBullets is list && seg.ideaBullets.size() <= 4 && (seg.ideaBullets.size() == 0 || (seg.ideaBullets[0] is string && seg.ideaBullets[0].size() <= 120))));
+    }
+
+    function isValidCitation(cit) {
+      return cit is map
+        && cit.keys().hasAll(['url', 'title'])
+        && cit.keys().hasOnly(['url', 'title'])
+        && cit.url is string && cit.url.size() >= 1 && cit.url.size() <= 500 && cit.url.matches('^https?://[^\\s]+$')
+        && cit.title is string && cit.title.size() <= 200;
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'displayName',
+          'companyName',
+          'preferredVoice',
+          'preferredHostsCount',
+          'preferredTheme',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'displayName',
+          'companyName',
+          'preferredVoice',
+          'preferredHostsCount',
+          'preferredTheme',
+          'updatedAt'
+        ])
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.companyName is string && data.companyName.size() <= 80
+        && data.preferredVoice is string && data.preferredVoice.size() >= 1 && data.preferredVoice.size() <= 32 && data.preferredVoice.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.preferredHostsCount is int && (data.preferredHostsCount == 1 || data.preferredHostsCount == 2)
+        && data.preferredTheme is string && (data.preferredTheme == 'dark-obsidian' || data.preferredTheme == 'neon-cyber')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEpisode(data) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'authorName',
+          'title',
+          'subject',
+          'sourceText',
+          'sourceUrl',
+          'lengthPreset',
+          'hostsCount',
+          'primaryVoice',
+          'recipientName',
+          'organizationName',
+          'totalDuration',
+          'segments',
+          'citations',
+          'visibility',
+          'audioNeedsRebuild',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'authorName',
+          'title',
+          'subject',
+          'sourceText',
+          'sourceUrl',
+          'lengthPreset',
+          'hostsCount',
+          'primaryVoice',
+          'recipientName',
+          'organizationName',
+          'totalDuration',
+          'segments',
+          'citations',
+          'visibility',
+          'audioNeedsRebuild',
+          'renderedAudioUrl',
+          'driveFileId',
+          'driveFileUrl',
+          'coverArtUrl',
+          'participationMode',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.subject is string && data.subject.size() <= 500
+        && data.sourceText is string && data.sourceText.size() <= 4000
+        && isValidOptionalUrl(data.sourceUrl)
+        && data.lengthPreset is string && (data.lengthPreset == 'brief' || data.lengthPreset == 'standard' || data.lengthPreset == 'deep')
+        && data.hostsCount is int && (data.hostsCount == 1 || data.hostsCount == 2)
+        && data.primaryVoice is string && data.primaryVoice.size() >= 1 && data.primaryVoice.size() <= 32 && data.primaryVoice.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.recipientName is string && data.recipientName.size() <= 80
+        && data.organizationName is string && data.organizationName.size() <= 80
+        && data.totalDuration is number && data.totalDuration > 0 && data.totalDuration <= 3600
+        && data.segments is list && data.segments.size() >= 1 && data.segments.size() <= 24 && isValidSegment(data.segments[0])
+        && data.citations is list && data.citations.size() <= 10 && (data.citations.size() == 0 || isValidCitation(data.citations[0]))
+        && data.visibility is string && (data.visibility == 'private' || data.visibility == 'shared')
+        && data.audioNeedsRebuild is bool
+        && (!('renderedAudioUrl' in data) || isValidOptionalLongUrl(data.renderedAudioUrl))
+        && (!('driveFileId' in data) || (data.driveFileId is string && data.driveFileId.size() <= 128 && data.driveFileId.matches('^(|[a-zA-Z0-9_\\-]+)$')))
+        && (!('driveFileUrl' in data) || isValidOptionalLongUrl(data.driveFileUrl))
+        && (!('coverArtUrl' in data) || isValidOptionalLongUrl(data.coverArtUrl))
+        && (!('participationMode' in data) || data.participationMode is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShowTemplate(data) {
+      return data.keys().hasAll([
+          'id',
+          'name',
+          'subject',
+          'sourceUrl',
+          'hostsCount',
+          'hostAName',
+          'hostAPersona',
+          'hostBName',
+          'hostBPersona',
+          'primaryVoice',
+          'secondaryVoice',
+          'lengthPreset',
+          'tone',
+          'ambientBed',
+          'expressiveReactions',
+          'participationMode',
+          'listenerCueCount',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'subject',
+          'sourceUrl',
+          'hostsCount',
+          'hostAName',
+          'hostAPersona',
+          'hostBName',
+          'hostBPersona',
+          'primaryVoice',
+          'secondaryVoice',
+          'lengthPreset',
+          'tone',
+          'ambientBed',
+          'expressiveReactions',
+          'participationMode',
+          'listenerCueCount',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.subject is string && data.subject.size() <= 500
+        && isValidOptionalUrl(data.sourceUrl)
+        && data.hostsCount is int && (data.hostsCount == 1 || data.hostsCount == 2)
+        && data.hostAName is string && data.hostAName.size() >= 1 && data.hostAName.size() <= 40
+        && data.hostAPersona is string && data.hostAPersona.size() <= 240
+        && data.hostBName is string && data.hostBName.size() <= 40
+        && data.hostBPersona is string && data.hostBPersona.size() <= 240
+        && data.primaryVoice is string && data.primaryVoice.size() >= 1 && data.primaryVoice.size() <= 32
+        && data.secondaryVoice is string && data.secondaryVoice.size() >= 1 && data.secondaryVoice.size() <= 32
+        && data.lengthPreset is string && (data.lengthPreset == 'brief' || data.lengthPreset == 'standard' || data.lengthPreset == 'deep')
+        && data.tone is string && (data.tone == 'deep-dive' || data.tone == 'debate' || data.tone == 'briefing' || data.tone == 'banter')
+        && data.ambientBed is string && (data.ambientBed == 'off' || data.ambientBed == 'warm-pad' || data.ambientBed == 'night-rain' || data.ambientBed == 'soft-pulse')
+        && data.expressiveReactions is bool
+        && data.participationMode is bool
+        && data.listenerCueCount is string && (data.listenerCueCount == 'light' || data.listenerCueCount == 'balanced' || data.listenerCueCount == 'heavy')
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Users (Private Studio Preferences) ----
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isEmailVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'companyName',
+          'preferredVoice',
+          'preferredHostsCount',
+          'preferredTheme',
+          'updatedAt'
+        ])
+        && incoming().updatedAt == request.time;
+      allow delete: if isEmailVerified() && isValidId(userId) && request.auth.uid == userId;
+
+      match /templates/{templateId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+        allow create: if isEmailVerified()
+          && isValidId(userId)
+          && isValidId(templateId)
+          && request.auth.uid == userId
+          && isValidShowTemplate(incoming())
+          && incoming().id == templateId
+          && incoming().updatedAt == request.time;
+        allow update: if isEmailVerified()
+          && isValidId(userId)
+          && isValidId(templateId)
+          && request.auth.uid == userId
+          && isValidShowTemplate(incoming())
+          && incoming().id == existing().id
+          && incoming().updatedAt == request.time;
+        allow delete: if isEmailVerified()
+          && isValidId(userId)
+          && isValidId(templateId)
+          && request.auth.uid == userId;
+      }
+    }
+
+    // ---- Episodes (Private History & Shared Library) ----
+    match /episodes/{episodeId} {
+      allow get: if isValidId(episodeId)
+        && (existing().visibility == 'shared' || (isSignedIn() && existing().ownerId == request.auth.uid));
+
+      allow list: if existing().visibility == 'shared'
+        || (isSignedIn() && existing().ownerId == request.auth.uid);
+
+      allow create: if isEmailVerified()
+        && isValidId(episodeId)
+        && isValidEpisode(incoming())
+        && incoming().id == episodeId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isEmailVerified()
+        && isValidId(episodeId)
+        && isValidEpisode(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Edit or regenerate script segments / title
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'segments',
+            'totalDuration',
+            'audioNeedsRebuild',
+            'updatedAt'
+          ])
+          // Action 2: Publish or unpublish episode to the Shared Library
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'visibility',
+            'updatedAt'
+          ])
+          // Action 3: Save exported final rendered links (Cloud Storage / Google Drive) or cover art URL
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'renderedAudioUrl',
+            'driveFileId',
+            'driveFileUrl',
+            'coverArtUrl',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isEmailVerified()
+        && isValidId(episodeId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

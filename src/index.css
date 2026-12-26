@@ -1,0 +1,54 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Orbitron", sans-serif;
+  --font-header: "Poppins", sans-serif;
+
+  --color-brand-cyan: var(--brand-cyan, #00ffd1);
+  --color-brand-teal: var(--brand-teal, #00828a);
+  --color-brand-dark: var(--brand-dark, #06070a);
+  --color-brand-panel: var(--brand-panel, #0b0d13);
+}
+
+:root {
+  --brand-cyan: #00ffd1;
+  --brand-teal: #00828a;
+  --brand-dark: #07090e;
+  --brand-panel: #0e121b;
+}
+
+.theme-dark-obsidian {
+  --brand-cyan: #00ffd1;
+  --brand-teal: #00828a;
+  --brand-dark: #07090e;
+  --brand-panel: #0e121b;
+}
+
+.theme-neon-cyber {
+  --brand-cyan: #ff2a85;
+  --brand-teal: #00e5ff;
+  --brand-dark: #06040f;
+  --brand-panel: #110c24;
+}
+
+body {
+  background-color: var(--brand-dark, #07090e);
+  color: #e4e4e7;
+  transition: background-color 0.25s ease;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--brand-teal) 40%, transparent);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--brand-cyan) 55%, transparent);
+}
